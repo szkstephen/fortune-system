@@ -1,0 +1,9 @@
+{
+  "birth_local": "1990-06-15T08:30:00",
+  "birth_timezone": "Asia/Shanghai",
+  "birth_city": "上海",
+  "latitude": 31.2304,
+  "longitude": 121.4737,
+  "gender": "female",
+  "time_precision": "08:30"
+}

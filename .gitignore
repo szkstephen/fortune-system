@@ -1,0 +1,11 @@
+.venv/
+.venv-fortune/
+.fortune-private/
+private/
+runs/
+*.pyc
+__pycache__/
+.python-version
+profile.key
+*.enc
+.DS_Store
