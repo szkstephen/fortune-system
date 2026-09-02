@@ -13,6 +13,8 @@
 
 ```text
 fortune.py              # 计算引擎 + CLI
+fortune_calibration.json # V3 全局参考标尺（版本化锚点）
+scripts/                 # 可复现的参考队列生成脚本
 tests/test_fortune.py   # 单元测试
 profile.example.json    # 示例档案（虚构数据）
 requirements.txt
@@ -99,11 +101,41 @@ python fortune.py generate \
 
 `--json` 会去掉 `debug` 字段，只保留可给大模型润色的结构。完整审计数据写在 `runs/YYYY-MM-DD.json`。
 
+## V3 评分标准
+
+正式分数不使用个人历史或某个用户的中位数。引擎先将命局、当日地支关系与星象
+合成“证据分”，再按固定、版本化的全局参考队列做分段线性标定。
+
+- 参考队列由 240 个确定性合成命盘与 120 个目标日期组成，共 28,800 个观测。
+- 覆盖 60 年出生年循环、12 个月份、12 个时辰与男女两种传统情感算法。
+- 不使用任何真实用户数据；男女共用同一把分数标尺。
+- `P50 -> 3.0`、`P90 -> 4.0`、`P99 -> 5.0`；六个维度分别使用自己的锚点。
+- JSON 中保留 `evidence_score`、`reference_percentile`、`reference_adjustment`
+  和 `calibration_version`，可以从正式分回溯原始证据。
+
+重建标定文件：
+
+```bash
+python scripts/build_reference_calibration.py
+```
+
 ## 测试
 
 ```bash
 python -m unittest discover -s tests -v
 ```
+
+## 本地 Web 服务
+
+Web 界面默认读取已加密的个人档案，也支持输入任意出生日期、时间和性别做临时测算。自定义输入仅在本次请求中使用，不会保存。服务只监听本机回环地址。
+
+```bash
+.venv/bin/python webapp.py
+# 打开 http://127.0.0.1:8787
+```
+
+API：`GET /api/fortune?date=YYYY-MM-DD`、`POST /api/fortune/custom`。
+`POST` JSON 字段为 `birth_date` (YYYY-MM-DD)、`birth_time` (HH:MM)、`gender` (`male` / `female`) 和可选的 `target_date` (YYYY-MM-DD)。
 
 测试使用虚构档案，不读取本机加密文件。
 

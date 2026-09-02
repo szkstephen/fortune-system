@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+from decimal import Decimal, ROUND_FLOOR
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -52,6 +53,10 @@ KEY_PATH = Path(
 PROFILE_PATH = Path(
     os.environ.get("FORTUNE_PROFILE_PATH", str(PRIVATE_DIR / "profile.enc"))
 ).expanduser()
+CALIBRATION_PATH = _HERE / "fortune_calibration.json"
+REFERENCE_CALIBRATION: dict[str, Any] = json.loads(
+    CALIBRATION_PATH.read_text(encoding="utf-8")
+)
 
 # ---------------------------------------------------------------------------
 # Ba Zi constants
@@ -59,7 +64,7 @@ PROFILE_PATH = Path(
 GAN = "甲乙丙丁戊己庚辛壬癸"
 ZHI = "子丑寅卯辰巳午未申酉戌亥"
 WUXING_GAN = dict(zip(GAN, "木木火火土土金金水水"))
-WUXING_ZHI = dict(zip(ZHI, "水土木木火火土土金金水水"))
+WUXING_ZHI = dict(zip(ZHI, "水土木木土火火土金金土水"))
 YANG_GAN = set("甲丙戊庚壬")
 ZHI_HIDE_GAN = {
     "子": "癸", "丑": "己癸辛", "寅": "甲丙戊", "卯": "乙",
@@ -109,7 +114,157 @@ AREA_ASTRO = {
     "情感": ("金星", "月亮", "冥王星"),
     "健康": ("土星", "火星", "太阳"),
 }
+
+COPY_BAND_TEMPLATES = {
+    "high": (
+        "今天{subject}{tone}，适合主动把握{focus}。",
+        "{subject}今天{tone}，可以把精力集中在{focus}上。",
+        "今天在{subject}上{tone}，{focus}值得优先处理。",
+        "{subject}的有效窗口正在打开，{focus}可以更主动一些。",
+        "今天{subject}更容易形成进展，先抓住{focus}。",
+        "从整体节奏看，{subject}{tone}，宜把握{focus}。",
+    ),
+    "steady": (
+        "今天{subject}{tone}，重点不是加速，而是照顾好{focus}。",
+        "{subject}今天{tone}，守住{focus}会更有效。",
+        "今天适合用常规节奏处理{subject}，把{focus}做扎实即可。",
+        "{subject}今天以稳定为主，耐心照顾{focus}比追求速度更重要。",
+        "今天{subject}更适合边做边校准，先稳住{focus}。",
+        "从整体节奏看，{subject}{tone}，守好{focus}即可。",
+    ),
+    "low": (
+        "今天{subject}{tone}，先收一收力度，优先处理{focus}。",
+        "{subject}今天{tone}，暂时不宜硬推，先稳住{focus}。",
+        "今天在{subject}上容易被细节牵动，留出余地并看紧{focus}更重要。",
+        "{subject}今天不宜追求一步到位，先把{focus}守住。",
+        "今天{subject}需要更谨慎地分配精力，优先照顾{focus}。",
+        "从整体节奏看，{subject}{tone}，先减少暴露在{focus}上的风险。",
+    ),
+}
+
+COPY_ACTION_FRAMES = (
+    "落到行动上，{action}。",
+    "更实际的做法是：{action}。",
+    "今天可以先做一件小事：{action}。",
+    "如果只做一个调整，建议{action}。",
+    "对应到今天的安排，先{action}。",
+)
+
+COPY_BASIS_FRAMES = (
+    "今天的关键依据是：{signals}。",
+    "真正值得留意的是：{signals}。",
+    "从当天信号看，{signals}。",
+    "{signals}，这是今天这一项的主要背景。",
+)
+
+AREA_COPY_META = {
+    "工作": {
+        "subject": "工作推进",
+        "focus": {
+            "high": "关键任务与协作窗口",
+            "steady": "现有事项、交付节点和沟通细节",
+            "low": "优先级、过程留痕和风险边界",
+        },
+        "action": {
+            "high": "先拿下最关键的一项，再集中处理需要协同或拍板的事项",
+            "steady": "完成最重要的一件事，并把下一节点和责任人确认清楚",
+            "low": "把任务拆小，重要结论留痕，暂缓不成熟的新安排",
+        },
+    },
+    "人际": {
+        "subject": "人际互动",
+        "focus": {
+            "high": "主动沟通、合作回应和关系连接",
+            "steady": "事实表达、分工边界和日常联络",
+            "low": "语气、信息核对和彼此边界",
+        },
+        "action": {
+            "high": "把需要协调的人集中沟通，但不要替别人承担责任",
+            "steady": "把需求、分工和截止时间说具体，减少来回猜测",
+            "low": "敏感话题先确认事实，回复保持简短，并给对方留出空间",
+        },
+    },
+    "财运": {
+        "subject": "财务安排",
+        "focus": {
+            "high": "资源配置、预算效率和实际回报",
+            "steady": "日常收支、账目细节和既定计划",
+            "low": "现金流、临时支出和决策边界",
+        },
+        "action": {
+            "high": "做一次价格或收益比较，大额决定仍留一晚复核",
+            "steady": "核对账目、预算和待付款项，不为小机会打乱计划",
+            "low": "暂停冲动下单和高风险决定，也不要替别人兜底",
+        },
+    },
+    "情感": {
+        "subject": "重要关系",
+        "focus": {
+            "high": "真实回应、共同安排和相处质量",
+            "steady": "日常关心、情绪回应和生活节奏",
+            "low": "沟通语气、情绪降温和关系边界",
+        },
+        "action": {
+            "high": "留一段不被打断的相处时间，把真实需求说清楚",
+            "steady": "主动问问对方的状态，并确认一项共同安排",
+            "low": "有分歧先暂停，不翻旧账，等双方平静后再谈事实",
+        },
+    },
+    "情绪": {
+        "subject": "情绪状态",
+        "focus": {
+            "high": "恢复感、行动信心和正向互动",
+            "steady": "信息输入、精力节奏和心理缓冲",
+            "low": "压力来源、身体需求和即时反应",
+        },
+        "action": {
+            "high": "安排一件能恢复能量的小事，把好状态留给重要事项",
+            "steady": "把待办排松一点，疲惫时延后回复重要消息",
+            "low": "减少无效信息输入，先走动、喝水，再处理最小的一步",
+        },
+    },
+    "健康": {
+        "subject": "身体状态",
+        "focus": {
+            "high": "恢复节奏、规律活动和精力分配",
+            "steady": "饮食、喝水、活动和睡眠节奏",
+            "low": "休息、消耗管理和不适信号",
+        },
+        "action": {
+            "high": "安排二三十分钟步行、拉伸或轻运动，避免久坐",
+            "steady": "把喝水、正常吃饭和短暂活动写进今天的日程",
+            "low": "按时吃饭并减少熬夜，持续不适应以医生建议为准",
+        },
+    },
+}
 ASPECT_MOOD = {"合相": 0, "六合": 1, "拱相": 1, "对冲": -1, "刑相": -1}
+POSITIVE_SIGNAL_HINTS = (
+    "适合", "助力", "顺畅", "默契", "轻松", "不错", "补益", "恢复",
+    "融洽", "清晰", "灵感", "新鲜感",
+)
+NEGATIVE_SIGNAL_HINTS = (
+    "压力", "变动", "不同意见", "偏慢", "争执", "小摩擦", "意外支出",
+    "不做大额", "意见不合", "注意语气", "紧绷", "波动", "纠结", "焦虑",
+    "沉重", "矛盾", "消耗", "冲动", "硬碰硬",
+    "留出恢复时间",
+)
+SIGNAL_SOURCE_HINTS = {
+    "星象": ("相位", "月亮", "火星", "土星", "行运"),
+    "关系": ("冲合刑害", "夫妻宫", "伴侣", "团队协作", "外部合作", "人际关系"),
+    "五行": ("五行",),
+    "八字": ("十神", "财星", "食伤", "命局", "同辈", "七杀", "官", "印"),
+}
+ASPECT_ORB = {name: orb for _angle, name, orb in ASPECTS}
+GENERATES = {"木": "火", "火": "土", "土": "金", "金": "水", "水": "木"}
+CONTROLS = {"木": "土", "土": "水", "水": "火", "火": "金", "金": "木"}
+PILLAR_NAMES = ("year", "month", "day", "hour")
+ASTRO_PLANET_WEIGHTS = {
+    "月亮": 0.30, "水星": 0.20, "金星": 0.20,
+    "火星": 0.20, "木星": 0.16, "土星": 0.16,
+}
+CONJUNCTION_MOOD = {
+    "金星": 0.5, "木星": 0.5, "火星": -0.5, "土星": -0.5,
+}
 
 # ---------------------------------------------------------------------------
 # Encryption helpers
@@ -227,22 +382,22 @@ def _planet_positions(dt_utc: datetime) -> dict[str, dict[str, float]]:
     result = {}
     for name, body in PLANETS.items():
         values, _ret_code, _err = swe.calc_ut(jd, body, flags)
-        result[name] = {"longitude": round(values[0], 6),
-                        "latitude": round(values[1], 6),
-                        "speed": round(values[3], 6)}
+        result[name] = {"longitude": _round_to(values[0], 6),
+                        "latitude": _round_to(values[1], 6),
+                        "speed": _round_to(values[3], 6)}
     return result
 
 
 def _zodiac(longitude: float) -> tuple[str, float]:
     index = int(longitude // 30) % 12
-    return ZODIAC[index], round(longitude % 30, 2)
+    return ZODIAC[index], _round_to(longitude % 30, 2)
 
 
 def _aspect(a: float, b: float) -> tuple[str, float] | None:
     delta = abs((a - b + 180) % 360 - 180)
     for exact, name, orb in ASPECTS:
         if abs(delta - exact) <= orb:
-            return name, round(delta - exact, 2)
+            return name, _round_to(delta - exact, 2)
     return None
 
 
@@ -266,18 +421,203 @@ def _astrology_result(profile: dict[str, Any], target: date) -> dict[str, Any]:
     return {"natal": birth_pos, "transit": transit_pos,
             "transit_sun": f"{sun_sign}{sun_deg}°",
             "transit_moon": f"{moon_sign}{moon_deg}°",
-            "aspects": aspects[:24]}
+            "aspects": aspects}
 
 
 # ---------------------------------------------------------------------------
 # Life-area analysis engine
 # ---------------------------------------------------------------------------
 def _clamp(score: float) -> float:
-    return round(max(1.0, min(5.0, score)), 1)
+    return _round_to(max(1.0, min(5.0, score)), 1)
+
+
+def _round_to(value: float, digits: int) -> float:
+    """Apply decimal half-even rounding consistently across runtimes."""
+    factor = Decimal(10) ** digits
+    sign = -1 if value < 0 else 1
+    scaled = abs(Decimal(str(value))) * factor
+    lower = int(scaled.to_integral_value(rounding=ROUND_FLOOR))
+    fraction = scaled - lower
+    tolerance = Decimal("1e-9")
+    if fraction < Decimal("0.5") - tolerance:
+        rounded = lower
+    elif fraction > Decimal("0.5") + tolerance:
+        rounded = lower + 1
+    else:
+        rounded = lower if lower % 2 == 0 else lower + 1
+    return float(Decimal(sign * rounded) / factor)
+
+
+def _cap(value: float, limit: float) -> float:
+    return max(-limit, min(limit, value))
+
+
+def _reference_calibration(
+    evidence_score: float,
+    evidence_anchors: list[float],
+) -> tuple[float, float]:
+    """Map an evidence score to the fixed reference scale and percentile."""
+    percentiles = REFERENCE_CALIBRATION["percentiles"]
+    target_scores = REFERENCE_CALIBRATION["target_scores"]
+    if len(evidence_anchors) != len(percentiles):
+        raise ValueError("calibration anchors do not match percentile points")
+
+    if evidence_score <= evidence_anchors[0]:
+        return target_scores[0], _round_to(percentiles[0] * 100, 1)
+    if evidence_score >= evidence_anchors[-1]:
+        return target_scores[-1], _round_to(percentiles[-1] * 100, 1)
+
+    for index in range(len(evidence_anchors) - 1):
+        lower = evidence_anchors[index]
+        upper = evidence_anchors[index + 1]
+        if evidence_score > upper:
+            continue
+        fraction = (evidence_score - lower) / (upper - lower)
+        target = target_scores[index] + fraction * (
+            target_scores[index + 1] - target_scores[index]
+        )
+        percentile = percentiles[index] + fraction * (
+            percentiles[index + 1] - percentiles[index]
+        )
+        return _clamp(target), _round_to(percentile * 100, 1)
+    raise ValueError("evidence score fell outside calibration anchors")
+
+
+def _pillar_relations(birth_branches: list[str], day_zhi: str) -> list[dict]:
+    return [
+        {
+            "pillar": pillar,
+            "branch": branch,
+            "relations": _relationship(branch, day_zhi),
+        }
+        for pillar, branch in zip(PILLAR_NAMES, birth_branches)
+    ]
+
+
+def _pillar_relation(relations: list[dict], pillar: str) -> list[str]:
+    for item in relations:
+        if item["pillar"] == pillar:
+            return item["relations"]
+    return []
+
+
+def _has_relation(relations: list[dict], relation: str) -> bool:
+    return any(relation in item["relations"] for item in relations)
+
+
+def _element_relation(day_element: str, other_element: str) -> float:
+    if other_element == day_element:
+        return 1.0
+    if GENERATES[other_element] == day_element:
+        return 0.8
+    if GENERATES[day_element] == other_element:
+        return -0.45
+    if CONTROLS[other_element] == day_element:
+        return -0.8
+    return -0.55
+
+
+def _chart_balance(pillars: list[str], birth_day_gan: str) -> dict[str, Any]:
+    day_element = WUXING_GAN[birth_day_gan]
+    strength = 0.0
+    stem_weights = (0.7, 1.0, 0.0, 0.7)
+    branch_weights = (0.8, 1.8, 0.8, 0.8)
+
+    for pillar, weight in zip(pillars, stem_weights):
+        strength += _element_relation(day_element, WUXING_GAN[pillar[0]]) * weight
+    for pillar, weight in zip(pillars, branch_weights):
+        hidden = ZHI_HIDE_GAN[pillar[1]]
+        hidden_weights = {
+            1: (1.0,),
+            2: (0.7, 0.3),
+            3: (0.6, 0.25, 0.15),
+        }[len(hidden)]
+        for hidden_gan, hidden_weight in zip(hidden, hidden_weights):
+            strength += (
+                _element_relation(day_element, WUXING_GAN[hidden_gan])
+                * weight * hidden_weight
+            )
+
+    strong = strength >= 0
+    resource = next(element for element, output in GENERATES.items()
+                    if output == day_element)
+    output = GENERATES[day_element]
+    wealth = CONTROLS[day_element]
+    officer = next(element for element, target in CONTROLS.items()
+                   if target == day_element)
+    favorable = ({output, wealth, officer} if strong else {day_element, resource})
+    return {
+        "strong": strong,
+        "strength": _round_to(strength, 2),
+        "favorable_elements": sorted(favorable),
+    }
+
+
+def _balance_delta(day_gan: str, day_zhi: str, balance: dict) -> float:
+    favorable = set(balance["favorable_elements"])
+    positive = 0.10 if balance["strong"] else 0.15
+    negative = -0.15 if balance["strong"] else -0.10
+    values = (WUXING_GAN[day_gan], WUXING_ZHI[day_zhi])
+    return _round_to(sum(positive if value in favorable else negative
+                         for value in values), 2)
+
+
+def _astrology_delta(astrology: dict, area_name: str) -> float:
+    grouped: dict[str, list[tuple[float, float]]] = {}
+    for aspect in astrology.get("aspects", []):
+        transit = aspect["transit"]
+        if transit not in AREA_ASTRO[area_name]:
+            continue
+        mood = ASPECT_MOOD.get(aspect["aspect"], 0)
+        if aspect["aspect"] == "合相":
+            mood = CONJUNCTION_MOOD.get(transit, 0)
+        if mood == 0:
+            continue
+        orb_limit = ASPECT_ORB[aspect["aspect"]]
+        strength = max(0.0, 1.0 - abs(aspect["orb"]) / orb_limit)
+        grouped.setdefault(transit, []).append((mood, strength))
+
+    total = 0.0
+    for transit, values in grouped.items():
+        denominator = sum(strength for _mood, strength in values)
+        if denominator == 0:
+            continue
+        signal = sum(mood * strength for mood, strength in values) / denominator
+        total += signal * ASTRO_PLANET_WEIGHTS[transit]
+    return _round_to(_cap(total, 0.6), 2)
+
+
+def _score_components(
+    area_name: str,
+    bazi: float,
+    relations: float,
+    astrology: float,
+) -> tuple[float, dict]:
+    breakdown = {
+        "baseline": 3.0,
+        "bazi": _round_to(_cap(bazi, 0.7), 2),
+        "relations": _round_to(_cap(relations, 0.6), 2),
+        "astrology": _round_to(_cap(astrology, 0.6), 2),
+    }
+    evidence_score = _round_to(
+        max(1.0, min(5.0, sum(breakdown.values()))),
+        2,
+    )
+    score, percentile = _reference_calibration(
+        evidence_score,
+        REFERENCE_CALIBRATION["areas"][area_name],
+    )
+    breakdown.update({
+        "evidence_score": evidence_score,
+        "reference_percentile": percentile,
+        "reference_adjustment": _round_to(score - evidence_score, 2),
+        "calibration_version": REFERENCE_CALIBRATION["version"],
+    })
+    return score, breakdown
 
 
 def _stars(score: float) -> str:
-    s = round(score)
+    s = int(_round_to(score, 0))
     return "★" * s + "☆" * (5 - s)
 
 
@@ -286,10 +626,187 @@ def _area_text(conclusion: str, basis: str, advice: str) -> str:
     return f"{conclusion} {basis} {advice}"
 
 
+def _copy_band(score: float) -> str:
+    if score >= 3.5:
+        return "high"
+    if score <= 2.5:
+        return "low"
+    return "steady"
+
+
+def _copy_seed(area_name: str, band: str, day_gan: str, day_zhi: str,
+               notes: list[str]) -> int:
+    token = f"{day_gan}{day_zhi}{area_name}{band}{'|'.join(notes)}"
+    return sum((index + 1) * ord(char) for index, char in enumerate(token))
+
+
+def _copy_tone(score: float, band: str) -> str:
+    if band == "high":
+        return "明显有展开空间" if score >= 4.5 else "有较好的展开空间"
+    if band == "low":
+        return "阻力感比较集中" if score <= 1.5 else "更考验耐心"
+    return "没有明显的大起大落"
+
+
+def _normalize_signal(signal: str) -> str:
+    value = signal.strip().rstrip("。；")
+    for prefix in ("今天", "今日"):
+        if value.startswith(prefix):
+            value = value[len(prefix):].lstrip("，, ")
+            break
+    return value
+
+
+def _signal_source(signal: str, area_name: str) -> str:
+    for source, hints in SIGNAL_SOURCE_HINTS.items():
+        if any(hint in signal for hint in hints):
+            return source
+    return {
+        "工作": "八字", "人际": "关系", "财运": "八字",
+        "情感": "关系", "情绪": "关系", "健康": "五行",
+    }.get(area_name, "综合")
+
+
+def _signal_polarity(signal: str) -> str:
+    if "没有明显" in signal or "没有突出" in signal:
+        return "neutral"
+    positive = any(hint in signal for hint in POSITIVE_SIGNAL_HINTS)
+    negative = any(hint in signal for hint in NEGATIVE_SIGNAL_HINTS)
+    if positive and negative:
+        return "neutral"
+    if positive:
+        return "positive"
+    if negative:
+        return "negative"
+    return "neutral"
+
+
+def _signal_weight(signal: str) -> float:
+    strong = ("冲", "对冲", "刑", "七杀", "意外支出", "消耗感")
+    moderate = ("合", "半合", "相位", "财星", "官", "印", "压力", "补益")
+    if any(hint in signal for hint in strong):
+        return 0.8
+    if any(hint in signal for hint in moderate):
+        return 0.6
+    return 0.4
+
+
+def _signal_details(area_name: str, notes: list[str]) -> list[dict[str, Any]]:
+    """Attach stable source, direction and prominence metadata to a signal."""
+    details: list[dict[str, Any]] = []
+    for index, note in enumerate(dict.fromkeys(notes)):
+        details.append({
+            "text": note,
+            "source": _signal_source(note, area_name),
+            "polarity": _signal_polarity(note),
+            "weight": _signal_weight(note),
+            "order": index,
+        })
+    return details
+
+
+def _component_evidence(breakdown: dict[str, Any]) -> list[dict[str, Any]]:
+    meta = {
+        "bazi": ("八字", "当天命盘结构"),
+        "relations": ("关系", "当天地支关系"),
+        "astrology": ("星象", "当日星象变化"),
+    }
+    details = []
+    for key, (source, label) in meta.items():
+        value = float(breakdown.get(key, 0))
+        if abs(value) < 0.08:
+            continue
+        positive = value > 0
+        details.append({
+            "text": f"{label}对这一维度形成{'助力' if positive else '牵制'}",
+            "source": source,
+            "polarity": "positive" if positive else "negative",
+            "weight": min(1.0, max(0.4, abs(value) / 0.6)),
+            "order": len(details) + 100,
+        })
+    return details
+
+
+def _select_signal_details(area_name: str, score: float,
+                           notes: list[str],
+                           breakdown: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    details = _signal_details(area_name, notes)
+    if breakdown:
+        details.extend(_component_evidence(breakdown))
+    band = _copy_band(score)
+    ranked = sorted(details, key=lambda item: (-item["weight"], item["order"]))
+    positive = [item for item in ranked if item["polarity"] == "positive"]
+    negative = [item for item in ranked if item["polarity"] == "negative"]
+    if band == "high":
+        selected = positive[:1]
+        if score < 4.5 and negative:
+            selected.append(negative[0])
+    elif band == "low":
+        selected = negative[:1]
+        if score > 1.5 and positive:
+            selected.append(positive[0])
+    else:
+        selected = []
+        if positive:
+            selected.append(positive[0])
+        if negative:
+            selected.append(negative[0])
+    if not selected:
+        selected = ranked[:2]
+    return selected[:2]
+
+
+def _compose_area_output(area_name: str, score: float, day_gan: str,
+                         day_zhi: str, notes: list[str],
+                         breakdown: dict[str, Any] | None = None,
+                         ) -> tuple[str, list[dict[str, Any]]]:
+    """Compose deterministic copy and the evidence shown with it."""
+    band = _copy_band(score)
+    meta = AREA_COPY_META[area_name]
+    seed = _copy_seed(area_name, band, day_gan, day_zhi, notes)
+    variants = COPY_BAND_TEMPLATES[band]
+    conclusion = variants[seed % len(variants)].format(
+        subject=meta["subject"], focus=meta["focus"][band],
+        tone=_copy_tone(score, band),
+    )
+    actions = COPY_ACTION_FRAMES
+    action = actions[(seed // len(variants)) % len(actions)].format(
+        action=meta["action"][band],
+    )
+    selected_details = _select_signal_details(
+        area_name, score, notes, breakdown,
+    )
+    unique_notes = [_normalize_signal(item["text"]) for item in selected_details]
+    if unique_notes:
+        frame = COPY_BASIS_FRAMES[
+            (seed // (len(variants) * len(actions))) % len(COPY_BASIS_FRAMES)
+        ]
+        basis = frame.format(signals="；".join(unique_notes))
+    else:
+        basis = "今天没有形成特别突出的单一信号，节奏仍是主要变量。"
+    evidence = [
+        {
+            "text": _normalize_signal(item["text"]),
+            "source": item["source"],
+            "polarity": item["polarity"],
+            "weight": item["weight"],
+        }
+        for item in selected_details
+    ]
+    return f"{conclusion} {basis} {action}", evidence
+
+
+def _compose_area_text(area_name: str, score: float, day_gan: str,
+                       day_zhi: str, notes: list[str]) -> str:
+    return _compose_area_output(area_name, score, day_gan, day_zhi, notes)[0]
+
+
 def _analyze_work(day_gan: str, day_zhi: str, birth_day_gan: str,
-                  relations: dict, astrology: dict) -> dict:
+                  relations: list[dict], astrology: dict,
+                  balance: dict) -> dict:
     """Career / work analysis."""
-    score = 3.0
+    bazi_score = _balance_delta(day_gan, day_zhi, balance) * 0.5
+    relation_score = 0.0
     notes: list[str] = []
     day_tg = _ten_god(birth_day_gan, day_gan)
 
@@ -298,135 +815,116 @@ def _analyze_work(day_gan: str, day_zhi: str, birth_day_gan: str,
     if day_tg in ("正官", "七杀"):
         if day_tg == "正官":
             notes.append("今日适合处理流程审批、制度类事务，宜按规矩办事")
-            score += 0.5
+            bazi_score += 0.5
         else:
             notes.append("今天可能面临一些压力或挑战，但也是突破的机会")
-            score -= 0.2
+            bazi_score -= 0.2
 
     if day_tg in ("正印", "偏印"):
         notes.append("适合学习、梳理文档、向有经验的人请教")
-        score += 0.3
+        bazi_score += 0.3
 
     if day_tg in ("食神", "伤官"):
         notes.append("创意和灵感不错，适合做方案、写东西，但注意别和上级硬碰硬")
-        score += 0.2
+        bazi_score += 0.2
 
     # Check 地支 relationships involving 月支 (career house)
-    mz = list(relations.keys())[1]  # month branch
-    if "冲" in relations.get(mz, []):
+    month_relations = _pillar_relation(relations, "month")
+    if "冲" in month_relations:
         notes.append("工作上可能有变动或不同意见，稳住节奏即可")
-        score -= 0.4
-    if "合" in relations.get(mz, []):
+        relation_score -= 0.4
+    if "合" in month_relations:
         notes.append("团队协作或外部合作有助力")
-        score += 0.3
-    if "半合" in relations.get(mz, []):
+        relation_score += 0.3
+    if "半合" in month_relations:
         notes.append("团队协作或外部合作有潜在助力")
-        score += 0.2
+        relation_score += 0.2
+    if "刑" in month_relations or "害" in month_relations:
+        relation_score -= 0.15
 
     # --- Astrology signals ---
+    astrology_score = _astrology_delta(astrology, "工作")
     for a in astrology.get("aspects", []):
-        if a["transit"] in AREA_ASTRO["工作"]:
-            mood = ASPECT_MOOD.get(a["aspect"], 0)
-            if mood > 0:
-                score += 0.15
-            elif mood < 0:
-                score -= 0.15
-                if a["transit"] == "土星" and mood < 0:
-                    if "事务推进可能偏慢" not in str(notes):
-                        notes.append("事务推进可能偏慢，需要多一份耐心")
-                if a["transit"] == "火星" and mood < 0:
-                    if "注意沟通方式" not in str(notes):
-                        notes.append("注意沟通方式，避免不必要的争执")
+        if ASPECT_MOOD.get(a["aspect"], 0) >= 0:
+            continue
+        if a["transit"] == "土星" and "事务推进可能偏慢" not in str(notes):
+            notes.append("事务推进可能偏慢，需要多一份耐心")
+        if a["transit"] == "火星" and "注意沟通方式" not in str(notes):
+            notes.append("注意沟通方式，避免不必要的争执")
 
     if not notes:
         notes.append("按部就班推进即可，今天适合把现有任务收尾")
 
-    score = _clamp(score)
-    if score >= 3.5:
-        text = _area_text(
-            "今天的工作推进感较强，适合把关键事项往前推一步。",
-            "你对重点和优先级的判断会更清楚，沟通也更容易得到回应。",
-            "优先处理需要协同或拍板的事项，别把精力分散在零碎任务上。",
-        )
-    elif score <= 2.5:
-        text = _area_text(
-            "今天工作上容易有卡顿感，先稳住节奏比硬推进更有效。",
-            "外部反馈、流程或沟通环节容易出现延迟，临时变动也会增加。",
-            "把事项拆小、提前确认节点，重要结论留痕并避免情绪化表达。",
-        )
-    else:
-        text = _area_text(
-            "今天适合稳步推进已有事项，不适合靠蛮力连续开新战线。",
-            "整体节奏偏审慎，处理细节和确认节点会比一味催进度更有效。",
-            "先完成最重要的一件事，再处理沟通和收尾工作。",
-        )
-    return {"score": score, "text": text, "signals": list(dict.fromkeys(notes))}
+    score, breakdown = _score_components(
+        "工作", bazi_score, relation_score, astrology_score,
+    )
+    text, evidence = _compose_area_output(
+        "工作", score, day_gan, day_zhi, notes, breakdown,
+    )
+    return {
+        "score": score,
+        "text": text,
+        "signals": list(dict.fromkeys(notes)),
+        "evidence": evidence,
+        "score_breakdown": breakdown,
+    }
 
 
 def _analyze_social(day_gan: str, day_zhi: str, birth_day_gan: str,
-                    relations: dict, astrology: dict) -> dict:
+                    relations: list[dict], astrology: dict,
+                    balance: dict) -> dict:
     """Social / interpersonal analysis."""
-    score = 3.0
+    bazi_score = _balance_delta(day_gan, day_zhi, balance) * 0.3
+    relation_score = 0.0
     notes: list[str] = []
     day_tg = _ten_god(birth_day_gan, day_gan)
 
     # 比劫 (peers) presence
     if day_tg in ("比肩", "劫财"):
         notes.append("今天适合团队协作，同辈关系融洽")
-        score += 0.4
+        bazi_score += 0.4
 
     # 地支合 → social harmony
-    day_branches = list(relations.keys())
-    if any("合" in relations.get(b, []) for b in day_branches):
+    if _has_relation(relations, "合"):
         notes.append("人际关系顺畅，适合约人聊聊或参加聚会")
-        score += 0.3
-    if any("半合" in relations.get(b, []) for b in day_branches):
+        relation_score += 0.3
+    if _has_relation(relations, "半合"):
         notes.append("人际中有潜在的默契感，适合顺势推进合作")
-        score += 0.2
+        relation_score += 0.2
 
-    if any("刑" in relations.get(b, []) for b in day_branches):
+    if _has_relation(relations, "刑"):
         notes.append("与人相处时注意分寸，有些话可以换个方式说")
-        score -= 0.3
-    if any("害" in relations.get(b, []) for b in day_branches):
+        relation_score -= 0.3
+    if _has_relation(relations, "害"):
         notes.append("关注身边可能的小摩擦，别让小问题积累")
-        score -= 0.25
+        relation_score -= 0.25
+
+    if not notes:
+        notes.append("没有明显的冲合刑害信号，互动质量更多取决于表达是否清楚")
 
     # Astrology
-    for a in astrology.get("aspects", []):
-        if a["transit"] in AREA_ASTRO["人际"]:
-            mood = ASPECT_MOOD.get(a["aspect"], 0)
-            if mood > 0:
-                score += 0.15
-            elif mood < 0:
-                score -= 0.15
-
-    score = _clamp(score)
-    if score >= 3.5:
-        text = _area_text(
-            "今天人际互动比较顺，适合主动约人沟通或推进协作。",
-            "你更容易表达清楚，也比较容易得到对方的配合和善意回应。",
-            "可以把需要协调的人和事集中处理，但别替别人承担本不该承担的责任。",
-        )
-    elif score <= 2.5:
-        text = _area_text(
-            "今天人际上要稍微留白，别急着解释或说服别人。",
-            "双方对同一件事的理解可能不完全一致，小情绪也更容易被放大。",
-            "涉及敏感议题时先确认事实，把话说短、说具体。",
-        )
-    else:
-        text = _area_text(
-            "今天人际关系总体平稳，适合维系联络，不必强求热络。",
-            "没有特别强的冲突信号，沟通的关键在于具体、直接，而不是反复揣测。",
-            "需要协作时明确分工和截止时间，会让彼此都更轻松。",
-        )
-    return {"score": score, "text": text, "signals": list(dict.fromkeys(notes))}
+    astrology_score = _astrology_delta(astrology, "人际")
+    score, breakdown = _score_components(
+        "人际", bazi_score, relation_score, astrology_score,
+    )
+    text, evidence = _compose_area_output(
+        "人际", score, day_gan, day_zhi, notes, breakdown,
+    )
+    return {
+        "score": score,
+        "text": text,
+        "signals": list(dict.fromkeys(notes)),
+        "evidence": evidence,
+        "score_breakdown": breakdown,
+    }
 
 
 def _analyze_wealth(day_gan: str, day_zhi: str, birth_day_gan: str,
-                    relations: dict, astrology: dict,
-                    birth_branches: list[str]) -> dict:
+                    relations: list[dict], astrology: dict,
+                    balance: dict) -> dict:
     """Wealth / finance analysis."""
-    score = 3.0
+    bazi_score = _balance_delta(day_gan, day_zhi, balance) * 0.5
+    relation_score = 0.0
     notes: list[str] = []
     day_tg = _ten_god(birth_day_gan, day_gan)
 
@@ -436,165 +934,150 @@ def _analyze_wealth(day_gan: str, day_zhi: str, birth_day_gan: str,
             notes.append("今天更适合处理预算、报销、报价或稳健的理财安排")
         else:
             notes.append("今天对资源和钱的敏感度较高，可能出现临时机会，也容易有计划外支出")
-        score += 0.5
+        bazi_score += 0.5
 
     # 食伤生财
     if day_tg in ("食神", "伤官"):
         notes.append("创意思路清晰，可能带来新的收入思路或副业灵感")
-        score += 0.3
+        bazi_score += 0.3
+
+    if not notes:
+        notes.append("没有突出的财星或财务冲动信号，重点仍在日常收支管理")
 
     # 比劫夺财 (day branch has 比劫 hidden, and day is 财星)
     if day_tg in ("正财", "偏财"):
-        for b in birth_branches:
-            if "冲" in relations.get(b, []):
-                notes.append("财务方面可能有意外支出，建议今天不做大额决策")
-                score -= 0.4
+        if _has_relation(relations, "冲"):
+            notes.append("财务方面可能有意外支出，建议今天不做大额决策")
+            relation_score -= 0.4
 
     # Astrology
-    for a in astrology.get("aspects", []):
-        if a["transit"] in AREA_ASTRO["财运"]:
-            mood = ASPECT_MOOD.get(a["aspect"], 0)
-            if mood > 0:
-                score += 0.15
-            elif mood < 0:
-                score -= 0.15
-
-    score = _clamp(score)
-    if score >= 3.5:
-        text = _area_text(
-            "今天适合把注意力放在资源、预算和实际回报上。",
-            "你对机会和成本会更敏感，容易发现可以优化的支出或推进一笔实际事项。",
-            "可以做预算梳理、价格比较或收益评估，但大额决定仍建议隔一晚再确认。",
-        )
-    elif score <= 2.5:
-        text = _area_text(
-            "今天财务上宜保守，先守住现金流和既定计划。",
-            "临时支出、他人请求或一时冲动更容易打乱原有安排。",
-            "避免高风险投资、冲动下单和替人兜底。",
-        )
-    else:
-        text = _area_text(
-            "今天财运平稳，更适合管理而不是冒险。",
-            "收入和支出大体可控，但细节上的疏漏比机会本身更值得留意。",
-            "把账目、预算或待付款项过一遍，能减少后续的被动。",
-        )
-    return {"score": score, "text": text, "signals": list(dict.fromkeys(notes))}
+    astrology_score = _astrology_delta(astrology, "财运")
+    score, breakdown = _score_components(
+        "财运", bazi_score, relation_score, astrology_score,
+    )
+    text, evidence = _compose_area_output(
+        "财运", score, day_gan, day_zhi, notes, breakdown,
+    )
+    return {
+        "score": score,
+        "text": text,
+        "signals": list(dict.fromkeys(notes)),
+        "evidence": evidence,
+        "score_breakdown": breakdown,
+    }
 
 
 def _analyze_marriage(day_gan: str, day_zhi: str, birth_day_gan: str,
-                      birth_day_zhi: str, relations: dict,
-                      astrology: dict) -> dict:
-    """Marriage / partnership analysis (female, married with children)."""
-    score = 3.0
+                      relations: list[dict], astrology: dict,
+                      balance: dict, gender: str) -> dict:
+    """Relationship analysis with gender-specific traditional spouse stars."""
+    bazi_score = _balance_delta(day_gan, day_zhi, balance) * 0.3
+    relation_score = 0.0
     notes: list[str] = []
     day_tg = _ten_god(birth_day_gan, day_gan)
 
     # 日支 relationship (spouse palace)
-    day_rel = relations.get(birth_day_zhi, [])
+    day_rel = _pillar_relation(relations, "day")
     if "冲" in day_rel:
         notes.append("今天和伴侣可能有些意见不合，多听少说，别让小事升级")
-        score -= 0.5
-    elif "合" in day_rel:
+        relation_score -= 0.5
+    if "合" in day_rel:
         notes.append("和伴侣默契度不错，适合安排家庭时间，聊聊孩子的事")
-        score += 0.4
-    elif "刑" in day_rel:
+        relation_score += 0.4
+    if "刑" in day_rel:
         notes.append("和伴侣沟通时注意语气，避免翻旧账")
-        score -= 0.3
-    elif "半合" in day_rel:
+        relation_score -= 0.3
+    if "害" in day_rel:
+        relation_score -= 0.2
+    if "半合" in day_rel:
         notes.append("和伴侣之间有自然的默契感，适合一起做点轻松的事")
-        score += 0.3
+        relation_score += 0.2
 
-    # 官杀 (spouse star for women)
-    if day_tg in ("正官", "七杀"):
+    # Traditional spouse-star mapping: 财星 for men, 官杀 for women.
+    if gender == "male" and day_tg in ("正财", "偏财"):
+        if day_tg == "正财":
+            notes.append("今天适合认真经营重要关系，回应会比试探更有效")
+            bazi_score += 0.3
+        else:
+            notes.append("今天关系中的新鲜感较强，注意把握分寸与边界")
+            bazi_score += 0.15
+    elif gender == "female" and day_tg in ("正官", "七杀"):
         if day_tg == "正官":
             notes.append("和伴侣的关系今天比较正式，适合一起规划家庭事务")
+            bazi_score += 0.3
         else:
             notes.append("情感上可能有些紧绷，给自己和对方一些空间")
-        score += (0.3 if day_tg == "正官" else -0.2)
+            bazi_score -= 0.2
+
+    if not notes:
+        notes.append("夫妻宫没有明显的冲合刑害信号，关系更受日常相处节奏影响")
 
     # Astrology
-    for a in astrology.get("aspects", []):
-        if a["transit"] in AREA_ASTRO["情感"]:
-            mood = ASPECT_MOOD.get(a["aspect"], 0)
-            if mood > 0:
-                score += 0.15
-            elif mood < 0:
-                score -= 0.15
-
-    score = _clamp(score)
-    if score >= 3.5:
-        text = _area_text(
-            "今天家庭与伴侣之间的配合感较好，适合把心里话说开一点。",
-            "彼此更容易接住对方的需求，日常琐事也更容易谈出一致方案。",
-            "可以安排一点专属相处时间，也适合一起确认孩子或家庭安排。",
-        )
-    elif score <= 2.5:
-        text = _area_text(
-            "今天在家庭沟通上要少一点反应、多一点耐心。",
-            "疲惫或压力容易让小事被放大，双方都可能更在意语气而非事情本身。",
-            "有分歧先暂停，等情绪平稳后再谈，不翻旧账。",
-        )
-    else:
-        text = _area_text(
-            "今天家庭关系总体平稳，照顾好日常节奏就是加分项。",
-            "彼此没有明显的对立感，但忙起来时容易只顾处理事务、忽略情绪回应。",
-            "晚些时候留一点时间关心伴侣和孩子的状态，会让关系更有温度。",
-        )
-    return {"score": score, "text": text, "signals": list(dict.fromkeys(notes))}
+    astrology_score = _astrology_delta(astrology, "情感")
+    score, breakdown = _score_components(
+        "情感", bazi_score, relation_score, astrology_score,
+    )
+    text, evidence = _compose_area_output(
+        "情感", score, day_gan, day_zhi, notes, breakdown,
+    )
+    return {
+        "score": score,
+        "text": text,
+        "signals": list(dict.fromkeys(notes)),
+        "evidence": evidence,
+        "score_breakdown": breakdown,
+    }
 
 
 def _analyze_mood(day_gan: str, day_zhi: str, birth_day_gan: str,
-                  birth_day_zhi: str, relations: dict,
-                  astrology: dict) -> dict:
+                  relations: list[dict], astrology: dict,
+                  balance: dict) -> dict:
     """Mood / emotional state analysis."""
-    score = 3.0
+    bazi_score = _balance_delta(day_gan, day_zhi, balance) * 0.7
+    relation_score = 0.0
     notes: list[str] = []
     day_tg = _ten_god(birth_day_gan, day_gan)
 
     # 冲刑 → mood disturbance
-    day_rel = relations.get(birth_day_zhi, [])
+    day_rel = _pillar_relation(relations, "day")
     if "冲" in day_rel:
         notes.append("今天情绪可能有些波动，遇到事先缓一缓再回应")
-        score -= 0.4
+        relation_score -= 0.4
     if "刑" in day_rel:
         notes.append("内心可能有些纠结，别钻牛角尖，做点轻松的事调节一下")
-        score -= 0.3
+        relation_score -= 0.3
     if "合" in day_rel:
         notes.append("情绪比较放松，适合做自己喜欢的事")
-        score += 0.3
+        relation_score += 0.3
     if "半合" in day_rel:
         notes.append("情绪比较安定，适合处理需要耐心的事")
-        score += 0.2
+        relation_score += 0.2
 
     # 十神 mood tones
     if day_tg in ("食神",):
         notes.append("心情不错，适合享受美食或做点有创意的事")
-        score += 0.3
+        bazi_score += 0.3
     if day_tg in ("七杀",):
         notes.append("可能感觉有些焦虑或压力，但这是正常的，不必过度解读")
-        score -= 0.3
+        bazi_score -= 0.3
 
     # Astrology — moon is primary mood indicator
-    for a in astrology.get("aspects", []):
-        if a["transit"] in AREA_ASTRO["情绪"]:
-            mood = ASPECT_MOOD.get(a["aspect"], 0)
-            if a["transit"] == "月亮":
-                if a["aspect"] == "对冲":
-                    notes.append("情绪上可能有些沉重感，适合独处或安静做事")
-                    score -= 0.4
-                elif a["aspect"] == "六合":
-                    notes.append("心情比较轻松，适合和朋友聊聊天")
-                    score += 0.3
-                elif a["aspect"] == "刑相":
-                    notes.append("内心可能有些矛盾，别急着做决定")
-                    score -= 0.3
-            else:
-                if mood > 0:
-                    score += 0.1
-                elif mood < 0:
-                    score -= 0.1
+    astrology_score = _astrology_delta(astrology, "情绪")
+    moon_aspects = [a for a in astrology.get("aspects", [])
+                    if a["transit"] == "月亮"]
+    if any(a["aspect"] == "对冲" for a in moon_aspects):
+        notes.append("情绪上可能有些沉重感，适合独处或安静做事")
+    if any(a["aspect"] == "六合" for a in moon_aspects):
+        notes.append("心情比较轻松，适合和朋友聊聊天")
+    if any(a["aspect"] == "刑相" for a in moon_aspects):
+        notes.append("内心可能有些矛盾，别急着做决定")
 
-    score = _clamp(score)
+    if not notes:
+        notes.append("日支关系与月亮相位没有形成单一强信号，情绪以日常波动为主")
+
+    score, breakdown = _score_components(
+        "情绪", bazi_score, relation_score, astrology_score,
+    )
     has_moon_tension = any(
         a["transit"] == "月亮" and a["aspect"] in {"对冲", "刑相"}
         for a in astrology.get("aspects", [])
@@ -603,109 +1086,60 @@ def _analyze_mood(day_gan: str, day_zhi: str, birth_day_gan: str,
         a["transit"] == "月亮" and a["aspect"] in {"六合", "拱相"}
         for a in astrology.get("aspects", [])
     )
-    if has_moon_tension and has_moon_support:
-        text = _area_text(
-            "今天情绪会有一点“先松后紧”的感觉，不算糟，但容易被小事触发。",
-            "交流和互动能带来轻松感，但一遇到责任、进度或控制感相关的事，心里又容易收紧。",
-            "重要决定尽量放在心态平稳时做；觉得烦时先走动、喝水或暂时离开现场。",
-        )
-    elif score >= 3.5:
-        text = _area_text(
-            "今天心态比较舒展，做事和与人相处都更容易进入状态。",
-            "内在压力感较低，得到回应或完成小目标时会明显增强信心。",
-            "适合安排让自己恢复能量的活动，把好心情用在重要关系上。",
-        )
-    elif score <= 2.5:
-        text = _area_text(
-            "今天情绪敏感度偏高，别急着把当下感受当成最终结论。",
-            "压力感或不确定感容易放大，你可能会反复琢磨一件小事。",
-            "减少无效信息输入，先处理身体需求和最小可执行的一步。",
-        )
-    else:
-        text = _area_text(
-            "今天情绪整体可控，但需要给自己留一点缓冲空间。",
-            "忙碌或沟通密集时更容易累，安静下来后就能恢复判断力。",
-            "把待办排得松一点，避免在疲惫时回复重要消息。",
-        )
-    return {"score": score, "text": text, "signals": list(dict.fromkeys(notes))}
+    text, evidence = _compose_area_output(
+        "情绪", score, day_gan, day_zhi, notes, breakdown,
+    )
+    return {
+        "score": score,
+        "text": text,
+        "signals": list(dict.fromkeys(notes)),
+        "evidence": evidence,
+        "score_breakdown": breakdown,
+    }
 
 
 def _analyze_health(day_gan: str, day_zhi: str, birth_day_gan: str,
-                    relations: dict, astrology: dict) -> dict:
+                    relations: list[dict], astrology: dict,
+                    balance: dict) -> dict:
     """Health / body analysis."""
-    score = 3.0
     notes: list[str] = []
-    day_wx_gan = WUXING_GAN.get(day_gan, "?")
-    day_wx_zhi = WUXING_ZHI.get(day_zhi, "?")
-    birth_wx = WUXING_GAN.get(birth_day_gan, "?")
+    bazi_score = _balance_delta(day_gan, day_zhi, balance)
+    if bazi_score > 0:
+        notes.append("当日五行对命局有补益，精力恢复相对顺畅")
+    elif bazi_score < 0:
+        notes.append("当日五行消耗感偏强，注意给身体留出恢复时间")
 
-    # 五行克泄
-    # 木日主怕金克、火泄
-    if birth_wx == "木":
-        if day_wx_gan in ("金",) or day_wx_zhi in ("金",):
-            notes.append("注意肝胆、筋骨方面的保养，避免久坐，适当活动")
-            score -= 0.3
-        if day_wx_gan in ("火",) or day_wx_zhi in ("火",):
-            notes.append("精力消耗可能偏大，注意休息，别熬夜")
-            score -= 0.2
-        if day_wx_gan in ("水",) or day_wx_zhi in ("水",):
-            notes.append("身体状态不错，可以适当增加运动量")
-            score += 0.3
+    if not notes:
+        notes.append("当日五行没有明显偏向，身体状态更取决于作息与消耗管理")
 
-    elif birth_wx == "火":
-        if day_wx_gan in ("水",) or day_wx_zhi in ("水",):
-            notes.append("注意心血管和循环系统，保持情绪稳定")
-            score -= 0.3
+    relation_score = 0.0
+    for item in relations:
+        rels = item["relations"]
+        if "合" in rels:
+            relation_score += 0.12
+        if "半合" in rels:
+            relation_score += 0.08
+        if "冲" in rels:
+            relation_score -= 0.18
+        if "刑" in rels:
+            relation_score -= 0.14
+        if "害" in rels:
+            relation_score -= 0.10
 
-    elif birth_wx == "土":
-        if day_wx_gan in ("木",) or day_wx_zhi in ("木",):
-            notes.append("注意脾胃消化，饮食清淡为宜")
-            score -= 0.3
-
-    elif birth_wx == "金":
-        if day_wx_gan in ("火",) or day_wx_zhi in ("火",):
-            notes.append("注意呼吸道和皮肤，多喝水")
-            score -= 0.3
-
-    elif birth_wx == "水":
-        if day_wx_gan in ("土",) or day_wx_zhi in ("土",):
-            notes.append("注意肾脏和泌尿系统，不要憋尿，多喝水")
-            score -= 0.3
-
-    # 冲刑 → 身体
-    for b, rels in relations.items():
-        if "冲" in rels or "刑" in rels:
-            score -= 0.15
-
-    # Astrology
-    for a in astrology.get("aspects", []):
-        if a["transit"] in AREA_ASTRO["健康"]:
-            mood = ASPECT_MOOD.get(a["aspect"], 0)
-            if mood > 0:
-                score += 0.1
-            elif mood < 0:
-                score -= 0.1
-
-    score = _clamp(score)
-    if score >= 3.5:
-        text = _area_text(
-            "今天身体状态和精力分配都不错，适合做一点主动恢复。",
-            "整体消耗感不强，规律活动反而能让精神更清醒。",
-            "安排二三十分钟步行、拉伸或轻运动，比久坐硬扛更有效。",
-        )
-    elif score <= 2.5:
-        text = _area_text(
-            "今天身体更需要被照顾，别把疲惫当成可以继续透支的信号。",
-            "压力和情绪容易反映在睡眠、肩颈或消化状态上。",
-            "尽量按时吃饭、少熬夜，出现持续不适应以医生建议为准。",
-        )
-    else:
-        text = _area_text(
-            "今天身体状态总体平稳，但要防止忙起来后不知不觉透支。",
-            "没有特别强的消耗信号，不过久坐、紧绷和晚睡会直接拉低第二天的状态。",
-            "把喝水、活动和正常吃饭排进日程，晚上尽量给自己留出收尾时间。",
-        )
-    return {"score": score, "text": text, "signals": list(dict.fromkeys(notes))}
+    astrology_score = _astrology_delta(astrology, "健康")
+    score, breakdown = _score_components(
+        "健康", bazi_score, relation_score, astrology_score,
+    )
+    text, evidence = _compose_area_output(
+        "健康", score, day_gan, day_zhi, notes, breakdown,
+    )
+    return {
+        "score": score,
+        "text": text,
+        "signals": list(dict.fromkeys(notes)),
+        "evidence": evidence,
+        "score_breakdown": breakdown,
+    }
 
 
 def _synthesize_dos_donts(areas: dict) -> tuple[list[str], list[str]]:
@@ -751,6 +1185,20 @@ def _synthesize_dos_donts(areas: dict) -> tuple[list[str], list[str]]:
     return yi[:5], ji[:5]
 
 
+def _overall_summary(areas: dict[str, Any], overall_score: float) -> str:
+    strong = [name for name, area in areas.items() if area["score"] >= 3.5]
+    weak = [name for name, area in areas.items() if area["score"] <= 2.5]
+    if strong and weak:
+        return f"今天{strong[0]}有助力，但{weak[0]}需要收一收，先把资源放在最重要的一件事上。"
+    if strong:
+        return f"今天{strong[0]}最有展开空间，整体适合顺势推进，同时给其他事项留出余地。"
+    if weak:
+        return f"今天{weak[0]}的阻力更集中，整体宜放慢节奏，先稳住状态再处理外部变化。"
+    if overall_score >= 3.5:
+        return "今天六个维度没有明显短板，保持稳定节奏就能逐步累积进展。"
+    return "今天六个维度都在中性区间，结果更取决于节奏、边界和临场取舍。"
+
+
 # ---------------------------------------------------------------------------
 # Full analysis & rendering
 # ---------------------------------------------------------------------------
@@ -763,35 +1211,56 @@ def _full_analysis(profile: dict[str, Any], target: date) -> dict[str, Any]:
     day_gan = day_ec.getDayGan()
     day_zhi = day_ec.getDayZhi()
     birth_day_gan = birth_ec.getDayGan()
-    birth_day_zhi = birth_ec.getDayZhi()
-
     pillars = [birth_ec.getYear(), birth_ec.getMonth(),
                birth_ec.getDay(), birth_ec.getTime()]
     birth_branches = [p[1] for p in pillars]
-    relations = {branch: _relationship(branch, day_zhi) for branch in birth_branches}
+    relations = _pillar_relations(birth_branches, day_zhi)
+    balance = _chart_balance(pillars, birth_day_gan)
+    gender = profile.get("gender")
+    if gender not in {"male", "female"}:
+        raise ValueError("gender must be male or female")
 
     astro = _astrology_result(profile, target)
 
     areas = {
-        "工作": _analyze_work(day_gan, day_zhi, birth_day_gan, relations, astro),
-        "人际": _analyze_social(day_gan, day_zhi, birth_day_gan, relations, astro),
+        "工作": _analyze_work(day_gan, day_zhi, birth_day_gan,
+                             relations, astro, balance),
+        "人际": _analyze_social(day_gan, day_zhi, birth_day_gan,
+                               relations, astro, balance),
         "财运": _analyze_wealth(day_gan, day_zhi, birth_day_gan,
-                                relations, astro, birth_branches),
+                               relations, astro, balance),
         "情感": _analyze_marriage(day_gan, day_zhi, birth_day_gan,
-                                  birth_day_zhi, relations, astro),
+                                 relations, astro, balance, gender),
         "情绪": _analyze_mood(day_gan, day_zhi, birth_day_gan,
-                              birth_day_zhi, relations, astro),
+                             relations, astro, balance),
         "健康": _analyze_health(day_gan, day_zhi, birth_day_gan,
-                                relations, astro),
+                               relations, astro, balance),
     }
 
-    overall = round(sum(a["score"] for a in areas.values()) / len(areas), 1)
+    area_mean = sum(a["score"] for a in areas.values()) / len(areas)
+    strong_count = sum(a["score"] >= 3.5 for a in areas.values())
+    weak_count = sum(a["score"] <= 2.5 for a in areas.values())
+    breadth = _round_to(_cap(0.12 * (strong_count - weak_count), 0.4), 2)
+    overall_evidence = area_mean + breadth
+    overall, overall_percentile = _reference_calibration(
+        overall_evidence,
+        REFERENCE_CALIBRATION["overall"],
+    )
     yi, ji = _synthesize_dos_donts(areas)
+    overall_summary = _overall_summary(areas, overall)
 
     return {
         "date": target.isoformat(),
         "weekday": WEEKDAYS[target.weekday()],
         "overall_score": overall,
+        "overall_summary": overall_summary,
+        "scoring_model": {
+            "version": REFERENCE_CALIBRATION["version"],
+            "method": REFERENCE_CALIBRATION["method"],
+            "reference_basis": "fixed_structural_cohort",
+            "uses_personal_history": False,
+            "reference_cohort": REFERENCE_CALIBRATION["reference_cohort"],
+        },
         "areas": areas,
         "yi": yi,
         "ji": ji,
@@ -800,7 +1269,20 @@ def _full_analysis(profile: dict[str, Any], target: date) -> dict[str, Any]:
             "birth_pillars": pillars,
             "day_gan_zhi": day_lunar.getDayInGanZhiExact2(),
             "day_ten_god": _ten_god(birth_day_gan, day_gan),
-            "day_relations": {b: _relationship(b, day_zhi) for b in birth_branches},
+            "day_relations": relations,
+            "chart_balance": balance,
+            "overall_breakdown": {
+                "area_mean": _round_to(area_mean, 2),
+                "breadth_adjustment": breadth,
+                "strong_areas": strong_count,
+                "weak_areas": weak_count,
+                "evidence_score": _round_to(overall_evidence, 4),
+                "reference_percentile": overall_percentile,
+                "reference_adjustment": _round_to(
+                    overall - overall_evidence, 2,
+                ),
+                "calibration_version": REFERENCE_CALIBRATION["version"],
+            },
             "triple_union": _check_triple_union(day_zhi, birth_branches),
             "year_gan_zhi": day_lunar.getYearInGanZhiExact(),
             "month_gan_zhi": day_lunar.getMonthInGanZhiExact(),
@@ -823,6 +1305,8 @@ def _render(result: dict[str, Any]) -> str:
     lines.append("")
     overall = result["overall_score"]
     lines.append(f"今日综合运势 {_stars(overall)}")
+    if result.get("overall_summary"):
+        lines.append(result["overall_summary"])
     lines.append("")
 
     # Area emoji mapping

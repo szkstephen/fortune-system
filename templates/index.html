@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3f0e8">
+  <title>今日运程</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+</head>
+<body data-today="{{ today }}">
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="返回今日运程">
+      <span class="brand-mark" aria-hidden="true">日</span>
+      <span>运程手记</span>
+    </a>
+    <div class="mode-switch" role="tablist" aria-label="测算模式">
+      <button class="mode-button is-active" type="button" role="tab" aria-selected="true" data-mode="mine">我的运程</button>
+      <button class="mode-button" type="button" role="tab" aria-selected="false" data-mode="custom">自定义测算</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="date-bar" aria-label="日期选择">
+      <button class="icon-button" id="previous-day" type="button" aria-label="前一天" title="前一天">←</button>
+      <label class="date-control">
+        <span class="sr-only">测算日期</span>
+        <input id="target-date" type="date" value="{{ today }}" min="1900-01-01" max="2100-12-31">
+      </label>
+      <button class="today-button" id="today-button" type="button">今天</button>
+      <button class="icon-button" id="next-day" type="button" aria-label="后一天" title="后一天">→</button>
+    </section>
+
+    <section class="custom-panel" id="custom-panel" hidden aria-labelledby="custom-title">
+      <div class="panel-heading">
+        <p class="eyebrow">临时测算</p>
+        <h2 id="custom-title">输入出生日期与时间</h2>
+        <p>信息仅用于本次计算，不会保存或覆盖默认档案。</p>
+      </div>
+      <form id="custom-form">
+        <label>
+          <span>出生日期</span>
+          <input name="birth_date" type="date" min="1900-01-01" max="2100-12-31" required>
+        </label>
+        <label>
+          <span>出生时间</span>
+          <input name="birth_time" type="time" value="12:00" required>
+        </label>
+        <fieldset>
+          <legend>性别</legend>
+          <div class="gender-switch">
+            <label><input type="radio" name="gender" value="male" checked><span>男</span></label>
+            <label><input type="radio" name="gender" value="female"><span>女</span></label>
+          </div>
+        </fieldset>
+        <button class="primary-button" type="submit">开始测算</button>
+      </form>
+    </section>
+
+    <section class="loading-state" id="loading" aria-live="polite">
+      <span class="loading-mark" aria-hidden="true"></span>
+      <p>正在排布今日节律…</p>
+    </section>
+
+    <section class="error-state" id="error-state" hidden aria-live="assertive">
+      <h2>暂时无法生成</h2>
+      <p id="error-message"></p>
+      <button class="secondary-button" id="retry-button" type="button">重试</button>
+    </section>
+
+    <div id="fortune-content" hidden>
+      <section class="hero" aria-labelledby="fortune-title">
+        <div>
+          <p class="hero-date" id="hero-date"></p>
+          <p class="eyebrow" id="mode-label">我的每日运程</p>
+          <h1 id="fortune-title">今日节律</h1>
+          <p class="hero-summary" id="hero-summary"></p>
+        </div>
+        <div class="score-seal" aria-label="综合运势评分">
+          <strong id="overall-score">--</strong>
+          <span>/ 5</span>
+          <small>综合</small>
+        </div>
+      </section>
+
+      <section class="guidance-band" aria-label="今日宜忌">
+        <div class="guidance-group guidance-good">
+          <span class="guidance-label">宜</span>
+          <div class="tag-list" id="yi-list"></div>
+        </div>
+        <div class="guidance-group guidance-caution">
+          <span class="guidance-label">忌</span>
+          <div class="tag-list" id="ji-list"></div>
+        </div>
+      </section>
+
+      <section class="areas-section" aria-labelledby="areas-title">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">六维观察</p>
+            <h2 id="areas-title">今日分项</h2>
+          </div>
+        </div>
+        <div class="fortune-radar" id="fortune-radar"></div>
+        <div class="area-grid" id="area-grid"></div>
+      </section>
+
+      <footer class="disclaimer">
+        基于个人命盘与星象的本地确定性算法生成，仅供自我观察与节奏管理参考。
+      </footer>
+    </div>
+  </main>
+
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</body>
+</html>

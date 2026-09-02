@@ -9,3 +9,5 @@ __pycache__/
 profile.key
 *.enc
 .DS_Store
+com.szk.fortune-system.web.plist
+feishu-auth-qr.png
